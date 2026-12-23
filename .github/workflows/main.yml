@@ -2,9 +2,10 @@ name: Build Roblox Cloud Console APK
 
 on:
   push:
-    branches:
-      - main
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -211,31 +212,6 @@ jobs:
               }
               private boolean hasKey(){return securePrefs!=null&&securePrefs.contains("api_key");}
               private void updateStatus(){if(statusText!=null)statusText.setText("Состояние: готово  •  API-ключ: "+(hasKey()?"сохранён":"не задан"));}
-              private void appendLog(String s) {
-                  if(logBox==null)return;
-                  TextView t=text(new SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(new Date())+"  "+s,12,TEXT,false);
-                  t.setTypeface(Typeface.MONOSPACE);t.setPadding(0,dp(3),0,dp(3));logBox.addView(t);
-              }
-              private void header(String s){TextView t=text(s,11,ACCENT,true);t.setPadding(0,dp(18),0,dp(7));root.addView(t);}
-              private LinearLayout panel(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(dp(13),dp(12),dp(13),dp(12));l.setBackgroundColor(PANEL);return l;}
-              private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
-              private Button button(String s){Button b=new Button(this);b.setText(s);b.setTextSize(11);b.setTextColor(Color.WHITE);b.setAllCaps(false);return b;}
-              private LinearLayout.LayoutParams lp(){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(8);return p;}
-              private LinearLayout.LayoutParams weight(){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(2),dp(2),dp(2));return p;}
-              private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
-          }
-          EOF
-
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: RobloxCloudConsole-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-:"не задан"));}
               private void appendLog(String s) {
                   if(logBox==null)return;
                   TextView t=text(new SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(new Date())+"  "+s,12,TEXT,false);

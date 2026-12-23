@@ -1,0 +1,240 @@
+name: Build Roblox Cloud Console APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Generate Android project from this workflow
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/java/com/fox/robloxcloudconsole
+          mkdir -p app/src/main/res/values
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "RobloxCloudConsole"
+          include(":app")
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'com.fox.robloxcloudconsole'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'com.fox.robloxcloudconsole'
+                  minSdk 26
+                  targetSdk 35
+                  versionCode 1
+                  versionName '0.1.0'
+              }
+          }
+          dependencies {
+              implementation 'androidx.security:security-crypto:1.1.0'
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <application
+                  android:allowBackup="false"
+                  android:label="Roblox Cloud Console"
+                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:usesCleartextTraffic="false">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <resources><string name="app_name">Roblox Cloud Console</string></resources>
+          EOF
+
+          cat > app/src/main/java/com/fox/robloxcloudconsole/MainActivity.java <<'EOF'
+          package com.fox.robloxcloudconsole;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.text.InputType;
+          import android.widget.*;
+          import android.content.SharedPreferences;
+          import androidx.security.crypto.EncryptedSharedPreferences;
+          import androidx.security.crypto.MasterKey;
+          import java.text.SimpleDateFormat;
+          import java.util.Date;
+          import java.util.Locale;
+
+          public class MainActivity extends Activity {
+              private LinearLayout root, logBox;
+              private EditText commandInput, keyInput;
+              private TextView statusText;
+              private SharedPreferences securePrefs;
+              private final int BG=Color.rgb(12,16,25), PANEL=Color.rgb(22,29,43);
+              private final int ACCENT=Color.rgb(70,155,255), TEXT=Color.rgb(232,238,248), MUTED=Color.rgb(145,160,181);
+
+              @Override public void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  try {
+                      MasterKey mk = new MasterKey.Builder(this).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
+                      securePrefs = EncryptedSharedPreferences.create(this, "roblox_secure_store", mk,
+                          EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                          EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+                  } catch (Exception e) {
+                      securePrefs = getSharedPreferences("fallback_store", MODE_PRIVATE);
+                  }
+                  buildUi();
+                  appendLog("Roblox Cloud Console v0.1.0");
+                  appendLog("Локальная консоль готова. Введи help.");
+                  updateStatus();
+              }
+
+              private void buildUi() {
+                  ScrollView scroll = new ScrollView(this);
+                  root = new LinearLayout(this); root.setOrientation(1);
+                  root.setPadding(dp(18),dp(20),dp(18),dp(18)); root.setBackgroundColor(BG);
+                  scroll.addView(root); setContentView(scroll);
+                  root.addView(text("ROBLOX CLOUD CONSOLE",21,TEXT,true));
+                  root.addView(text("CONTROL PANEL  /  OPEN CLOUD",11,MUTED,true));
+
+                  LinearLayout status = panel();
+                  statusText = text("Состояние: подготовка",14,TEXT,true);
+                  status.addView(statusText);
+                  status.addView(text("Ключ хранится локально на устройстве.",12,MUTED,false));
+                  root.addView(status,lp());
+
+                  header("ПОДКЛЮЧЕНИЕ");
+                  LinearLayout keyPanel=panel();
+                  keyInput=new EditText(this); keyInput.setSingleLine(true);
+                  keyInput.setHint("Roblox Open Cloud API Key"); keyInput.setHintTextColor(MUTED);
+                  keyInput.setTextColor(TEXT);
+                  keyInput.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                  keyPanel.addView(keyInput,lp());
+                  LinearLayout row=new LinearLayout(this);
+                  Button save=button("СОХРАНИТЬ КЛЮЧ");
+                  save.setOnClickListener(v->saveKey());
+                  Button del=button("УДАЛИТЬ");
+                  del.setOnClickListener(v->{securePrefs.edit().remove("api_key").apply();keyInput.setText("");updateStatus();appendLog("API-ключ удалён.");});
+                  row.addView(save,weight()); row.addView(del,weight()); keyPanel.addView(row);
+                  root.addView(keyPanel,lp());
+
+                  header("БЫСТРЫЕ ДЕЙСТВИЯ");
+                  LinearLayout actions=panel();
+                  Button help=button("СПРАВКА"); help.setOnClickListener(v->execute("help"));
+                  Button keyStatus=button("СТАТУС КЛЮЧА"); keyStatus.setOnClickListener(v->execute("key status"));
+                  actions.addView(help,lp()); actions.addView(keyStatus,lp()); root.addView(actions,lp());
+
+                  header("КОМАНДНАЯ КОНСОЛЬ");
+                  LinearLayout terminal=panel();
+                  terminal.addView(text("OUTPUT",11,MUTED,true));
+                  logBox=new LinearLayout(this); logBox.setOrientation(1); terminal.addView(logBox);
+                  root.addView(terminal,lp());
+
+                  LinearLayout commandRow=new LinearLayout(this);
+                  commandInput=new EditText(this); commandInput.setSingleLine(true);
+                  commandInput.setHint("Введите команду…"); commandInput.setHintTextColor(MUTED);
+                  commandInput.setTextColor(TEXT);
+                  commandRow.addView(commandInput,new LinearLayout.LayoutParams(0,dp(52),1));
+                  Button run=button("RUN");
+                  run.setOnClickListener(v->{String c=commandInput.getText().toString().trim();commandInput.setText("");execute(c);});
+                  commandRow.addView(run); root.addView(commandRow,lp());
+              }
+
+              private void execute(String raw) {
+                  String c=raw==null?"":raw.trim(); if(c.isEmpty())return;
+                  appendLog("> "+c);
+                  switch(c.toLowerCase(Locale.ROOT)) {
+                      case "help":
+                          appendLog("Команды: help, clear, status, key status, key delete");
+                          appendLog("Roblox API-команды подключим следующим этапом."); break;
+                      case "clear": logBox.removeAllViews(); break;
+                      case "status":
+                          updateStatus(); appendLog("Локальная консоль работает; сетевой запрос пока не запускался."); break;
+                      case "key status": appendLog(hasKey()?"API-ключ сохранён.":"API-ключ не задан."); break;
+                      case "key delete":
+                          securePrefs.edit().remove("api_key").apply();updateStatus();appendLog("API-ключ удалён.");break;
+                      default: appendLog("Неизвестная команда. Введи help.");
+                  }
+              }
+
+              private void saveKey() {
+                  String k=keyInput.getText().toString().trim();
+                  if(k.isEmpty()){appendLog("Ошибка: поле ключа пустое.");return;}
+                  securePrefs.edit().putString("api_key",k).apply();
+                  keyInput.setText("");updateStatus();appendLog("Ключ сохранён локально.");
+              }
+              private boolean hasKey(){return securePrefs!=null&&securePrefs.contains("api_key");}
+              private void updateStatus(){if(statusText!=null)statusText.setText("Состояние: готово  •  API-ключ: "+(hasKey()?"сохранён":"не задан"));}
+              private void appendLog(String s) {
+                  if(logBox==null)return;
+                  TextView t=text(new SimpleDateFormat("HH:mm:ss",Locale.getDefault()).format(new Date())+"  "+s,12,TEXT,false);
+                  t.setTypeface(Typeface.MONOSPACE);t.setPadding(0,dp(3),0,dp(3));logBox.addView(t);
+              }
+              private void header(String s){TextView t=text(s,11,ACCENT,true);t.setPadding(0,dp(18),0,dp(7));root.addView(t);}
+              private LinearLayout panel(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(dp(13),dp(12),dp(13),dp(12));l.setBackgroundColor(PANEL);return l;}
+              private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+              private Button button(String s){Button b=new Button(this);b.setText(s);b.setTextSize(11);b.setTextColor(Color.WHITE);b.setAllCaps(false);return b;}
+              private LinearLayout.LayoutParams lp(){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(8);return p;}
+              private LinearLayout.LayoutParams weight(){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(2),dp(2),dp(2));return p;}
+              private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density+0.5f);}
+          }
+          EOF
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RobloxCloudConsole-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
